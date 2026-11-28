@@ -16,6 +16,11 @@ add_executable(failsafe_bridge_node
   src/failsafe_bridge_node.cpp
 )
 
+target_include_directories(failsafe_bridge_node PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+
 ament_target_dependencies(failsafe_bridge_node
   rclcpp
   sensor_msgs
@@ -25,6 +30,12 @@ ament_target_dependencies(failsafe_bridge_node
 install(TARGETS
   failsafe_bridge_node
   DESTINATION lib/${PROJECT_NAME}
+  
+)
+
+install(
+  DIRECTORY include/
+  DESTINATION include
 )
 
 ament_package()
