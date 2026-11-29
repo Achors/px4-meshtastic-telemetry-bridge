@@ -1,0 +1,3 @@
+[submodule "src/meshtastic-protobufs"]
+	path = src/meshtastic-protobufs
+	url = https://github.com/meshtastic/protobufs.git

@@ -17,12 +17,14 @@
 #include "sensor_msgs/msg/nav_sat_status.hpp"
 
 #include "failsafe_bridge_cpp/telemetry_packet.hpp"
+#include "failsafe_bridge_cpp/meshtastic_transport.hpp"
 
 class FailsafeBridgeNode : public rclcpp::Node
 {
 public:
     FailsafeBridgeNode()
-    : Node("failsafe_bridge_node")
+    : Node("failsafe_bridge_node"),
+    transport_("/dev/ttyACM0")
     {
         state_sub_ = this->create_subscription<mavros_msgs::msg::State>(
             "/state",
@@ -67,6 +69,23 @@ public:
             this->get_logger(),
             "Failsafe Bridge Node started. Waiting for telemetry..."
         );
+
+        transport_connected_ = transport_.connect();
+
+        if (transport_connected_)
+        {
+            RCLCPP_INFO(
+                this->get_logger(),
+                "Connected to Meshtastic device on /dev/ttyACM0"
+            );
+        }
+        else
+        {
+            RCLCPP_ERROR(
+                this->get_logger(),
+                "Could not connect to Meshtastic device"
+            );
+        }
     }
 
 private:
@@ -220,6 +239,27 @@ private:
         // Serialize into the 19-byte protocol packet.
         const auto packet = serializeTelemetry(data);
 
+        // Mesh A destination node ID.
+        constexpr std::uint32_t destination = 0xA35A6C30;
+
+        if (transport_connected_)
+        {
+            if (transport_.sendTelemetry(packet, destination))
+            {
+                RCLCPP_INFO(
+                    get_logger(),
+                    "Telemetry sent over Meshtastic"
+                );
+            }
+            else
+            {
+                RCLCPP_ERROR(
+                    get_logger(),
+                    "Failed to send telemetry over Meshtastic"
+                );
+            }
+        }
+
         // Display packet as hexadecimal bytes.
         std::ostringstream hex_output;
 
@@ -270,6 +310,10 @@ private:
 
     // Rolling 16-bit sequence number
     std::uint16_t sequence_ = 0;
+
+    // Meshtastic serial transport
+    MeshtasticTransport transport_;
+    bool transport_connected_ = false;
 };
 
 int main(int argc, char * argv[])
