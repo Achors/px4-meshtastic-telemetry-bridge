@@ -420,10 +420,28 @@ bool MeshtasticTransport::performHandshake()
 }
 
 // Send the existing 19-byte telemetry packet.
+
 bool MeshtasticTransport::sendTelemetry(
     const std::array<uint8_t, 19> & telemetry,
     uint32_t destination)
 {
+    return sendPacket(
+        telemetry.data(),
+        telemetry.size(),
+        destination);
+}
+
+// Send an application packet of any supported payload length.
+bool MeshtasticTransport::sendPacket(
+    const uint8_t * payload,
+    size_t payload_size,
+    uint32_t destination)
+{
+    if (payload == nullptr || payload_size == 0) {
+        std::cerr << "Invalid application packet\n";
+        return false;
+    }
+
     if (serial_fd_ < 0 || !handshake_complete_) {
         if (!connect()) {
             return false;
@@ -446,13 +464,20 @@ bool MeshtasticTransport::sendTelemetry(
     message.packet.decoded.portnum =
         meshtastic_PortNum_PRIVATE_APP;
 
-    message.packet.decoded.payload.size =
-        telemetry.size();
+    // Check the protobuf payload capacity before copying.
+    if (payload_size >
+        sizeof(message.packet.decoded.payload.bytes))
+    {
+        std::cerr << "Application packet exceeds Meshtastic payload capacity\n";
+        return false;
+    }
+
+    message.packet.decoded.payload.size = payload_size;
 
     std::memcpy(
         message.packet.decoded.payload.bytes,
-        telemetry.data(),
-        telemetry.size());
+        payload,
+        payload_size);
 
     uint8_t protobuf_buffer[MAX_PROTOBUF_SIZE]{};
 
@@ -466,7 +491,7 @@ bool MeshtasticTransport::sendTelemetry(
             meshtastic_ToRadio_fields,
             &message))
     {
-        std::cerr << "Telemetry encoding failed: "
+        std::cerr << "Packet encoding failed: "
                   << PB_GET_ERROR(&stream) << '\n';
         return false;
     }
@@ -478,12 +503,13 @@ bool MeshtasticTransport::sendTelemetry(
         return false;
     }
 
-    std::cout << "Meshtastic telemetry written to serial: "
-              << telemetry.size() << " application bytes, "
+    std::cout << "Meshtastic application packet written to serial: "
+              << payload_size << " application bytes, "
               << stream.bytes_written << " Protobuf bytes\n";
 
     return true;
 }
+
 
 // Close the serial connection.
 void MeshtasticTransport::disconnect()

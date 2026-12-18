@@ -23,6 +23,13 @@ public:
     bool sendTelemetry(
         const std::array<uint8_t, 19> & telemetry,
         uint32_t destination);
+    
+
+    bool sendPacket(
+        const uint8_t * payload,
+        size_t payload_size,
+        uint32_t destination);
+
 
     void disconnect();
 

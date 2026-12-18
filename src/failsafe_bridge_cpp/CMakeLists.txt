@@ -10,6 +10,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(mavros_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 
 # Find the Nanopb library installed in the Docker container.
 find_library(NANOPB_LIBRARY
@@ -48,6 +49,7 @@ ament_target_dependencies(failsafe_bridge_node
   rclcpp
   sensor_msgs
   mavros_msgs
+  std_msgs
 )
 
 target_link_libraries(failsafe_bridge_node

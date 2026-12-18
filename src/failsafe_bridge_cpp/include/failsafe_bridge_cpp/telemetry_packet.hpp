@@ -91,6 +91,30 @@ inline void write_i32(
     write_u32(packet, offset, static_cast<std::uint32_t>(value));
 }
 
+constexpr std::uint8_t MSG_HAZARD = 0x02;
+
+constexpr std::size_t HAZARD_PACKET_SIZE = 9;
+
+    enum class HazardType : std::uint8_t
+    {
+        RED_OBJECT = 0x01
+    };
+
+    enum class HazardState : std::uint8_t
+    {
+        DETECTED = 0x01
+    };
+
+    struct HazardData
+    {
+        std::uint16_t seq;
+        std::uint32_t timestamp;
+        HazardType hazard_type;
+        HazardState state;
+    };
+
+    
+
 // Convert telemetry data into the 19-byte packet
 inline std::array<std::uint8_t, TELEMETRY_PACKET_SIZE>
 serializeTelemetry(const TelemetryData& data)
@@ -127,6 +151,30 @@ serializeTelemetry(const TelemetryData& data)
 
     return packet;
 }
+
+inline std::array<std::uint8_t, HAZARD_PACKET_SIZE>
+serializeHazard(const HazardData& data)
+    {
+        std::array<std::uint8_t, HAZARD_PACKET_SIZE> packet{};
+
+        // Common 7-byte header
+        packet[0] = MSG_HAZARD;
+
+        packet[1] = static_cast<std::uint8_t>(data.seq >> 8);
+        packet[2] = static_cast<std::uint8_t>(data.seq);
+
+        packet[3] = static_cast<std::uint8_t>(data.timestamp >> 24);
+        packet[4] = static_cast<std::uint8_t>(data.timestamp >> 16);
+        packet[5] = static_cast<std::uint8_t>(data.timestamp >> 8);
+        packet[6] = static_cast<std::uint8_t>(data.timestamp);
+
+        // HAZARD payload
+        packet[7] = static_cast<std::uint8_t>(data.hazard_type);
+        packet[8] = static_cast<std::uint8_t>(data.state);
+
+        return packet;
+    }
+    
 
 }  // namespace failsafe_bridge_cpp
 

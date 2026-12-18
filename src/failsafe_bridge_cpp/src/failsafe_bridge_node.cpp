@@ -10,6 +10,7 @@
 #include <string>
 
 #include "rclcpp/rclcpp.hpp"
+#include "std_msgs/msg/bool.hpp"
 
 #include "mavros_msgs/msg/state.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
@@ -36,8 +37,7 @@ public:
             )
         );
 
-        battery_sub_ =
-            this->create_subscription<sensor_msgs::msg::BatteryState>(
+        battery_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
                 "/battery",
                 rclcpp::SensorDataQoS(),
                 std::bind(
@@ -45,13 +45,23 @@ public:
                     this,
                     std::placeholders::_1
                 )
-            );
+        );
 
         gps_sub_ = this->create_subscription<sensor_msgs::msg::NavSatFix>(
             "/global_position/global",
             rclcpp::SensorDataQoS(),
             std::bind(
                 &FailsafeBridgeNode::gps_callback,
+                this,
+                std::placeholders::_1
+            )
+        );
+
+        hazard_sub_ = this->create_subscription<std_msgs::msg::Bool>(
+            "/vision/hazard_detected",
+            10,
+            std::bind(
+                &FailsafeBridgeNode::hazard_callback,
                 this,
                 std::placeholders::_1
             )
@@ -118,6 +128,18 @@ private:
         have_gps_ = true;
     }
 
+    void hazard_callback(
+        const std_msgs::msg::Bool::SharedPtr msg)
+    {
+        // Only transmit when detection changes from false to true.
+        if (msg->data && !previous_hazard_detected_)
+        {
+            send_hazard_event();
+        }
+
+        previous_hazard_detected_ = msg->data;
+    }
+
     // Convert MAVROS flight mode into our protocol enum
     failsafe_bridge_cpp::FailsafeState get_failsafe_state() const
     {
@@ -140,6 +162,72 @@ private:
 
         return FailsafeState::NOMINAL;
     }
+    
+    void send_hazard_event()
+        {
+            using namespace failsafe_bridge_cpp;
+
+            // Generate Unix timestamp.
+            const auto now = std::chrono::system_clock::now();
+
+            const auto unix_seconds =
+                std::chrono::duration_cast<std::chrono::seconds>(
+                    now.time_since_epoch()
+                ).count();
+
+            if (unix_seconds < 0 ||
+                static_cast<std::uint64_t>(unix_seconds) >
+                    std::numeric_limits<std::uint32_t>::max())
+            {
+                RCLCPP_ERROR(
+                    get_logger(),
+                    "Invalid timestamp. Cannot generate hazard event."
+                );
+                return;
+            }
+
+            // Create hazard event.
+            HazardData data{
+                sequence_++,
+                static_cast<std::uint32_t>(unix_seconds),
+                HazardType::RED_OBJECT,
+                HazardState::DETECTED
+            };
+
+            // Serialize into a 9-byte packet.
+            const auto packet = serializeHazard(data);
+
+            // Mesh A destination node ID.
+            constexpr std::uint32_t destination = 0xA35A6C30;
+
+            if (!transport_connected_)
+            {
+                RCLCPP_ERROR(
+                    get_logger(),
+                    "Meshtastic transport unavailable. Hazard event not sent."
+                );
+                return;
+            }
+
+            if (transport_.sendPacket(
+                    packet.data(),
+                    packet.size(),
+                    destination))
+            {
+                RCLCPP_WARN(
+                    get_logger(),
+                    "HAZARD EVENT transmitted! Sequence: %u",
+                    static_cast<unsigned int>(data.seq)
+                );
+            }
+            else
+            {
+                RCLCPP_ERROR(
+                    get_logger(),
+                    "Failed to transmit hazard event."
+                );
+            }
+        }
 
     // Generate a packet from the latest received values
     void generate_packet()
@@ -286,6 +374,7 @@ private:
     rclcpp::Subscription<mavros_msgs::msg::State>::SharedPtr state_sub_;
     rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr battery_sub_;
     rclcpp::Subscription<sensor_msgs::msg::NavSatFix>::SharedPtr gps_sub_;
+    rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr hazard_sub_;
 
     // Timer
     rclcpp::TimerBase::SharedPtr packet_timer_;
@@ -294,6 +383,7 @@ private:
     bool have_state_ = false;
     bool have_battery_ = false;
     bool have_gps_ = false;
+    bool previous_hazard_detected_ = false;
 
     bool connected_ = false;
     std::string mode_;
